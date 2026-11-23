@@ -1,0 +1,124 @@
+name: Synthetic Codex run manifest example
+
+"on":
+  push:
+    branches:
+      - ci/manifest-downstream-194
+    paths:
+      - .github/workflows/run-manifest-downstream.yml
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    name: Manifest / ${{ matrix.scenario }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: success
+            exit_code: "0"
+            prompt_file: ""
+          - scenario: codex-failure
+            exit_code: "17"
+            prompt_file: ""
+          - scenario: setup-failure
+            exit_code: "0"
+            prompt_file: synthetic-prompt.txt
+    env:
+      MANIFEST_FILE: codex-run.json
+      FAKE_CODEX_EXIT: ${{ matrix.exit_code }}
+      NPM_CONFIG_PREFIX: ${{ github.workspace }}/synthetic-npm-global
+    steps:
+      - name: Check out the reviewed Action
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          repository: TheOutlandsDev/codex-action
+          ref: f587764bd445e7218cb590d53fe2f5d9011e6b5e
+          persist-credentials: false
+
+      - name: Prepare synthetic Codex and runner inputs
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/synthetic-home" "$GITHUB_WORKSPACE/fakebin"
+          printf '{"port":1}\n' > "$GITHUB_WORKSPACE/synthetic-home/${GITHUB_RUN_ID}.json"
+          printf 'Synthetic prompt from file\n' > "$GITHUB_WORKSPACE/synthetic-prompt.txt"
+          cat > "$GITHUB_WORKSPACE/fakebin/codex" <<'FAKE_CODEX'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          printf x >> "$GITHUB_WORKSPACE/fake-codex-invocations"
+          cat >/dev/null
+          if [[ "$FAKE_CODEX_EXIT" != 0 ]]; then
+            exit "$FAKE_CODEX_EXIT"
+          fi
+          while (( $# > 0 )); do
+            if [[ "$1" == --output-last-message ]]; then
+              printf 'Synthetic Codex response\n' > "$2"
+              exit 0
+            fi
+            shift
+          done
+          exit 30
+          FAKE_CODEX
+          chmod 755 "$GITHUB_WORKSPACE/fakebin/codex"
+          printf '%s\n' "$GITHUB_WORKSPACE/fakebin" >> "$GITHUB_PATH"
+
+      - name: Run Codex
+        id: codex
+        uses: ./
+        with:
+          prompt: Synthetic downstream manifest check
+          # The setup-failure case deliberately supplies both prompt sources.
+          prompt-file: ${{ matrix.prompt_file }}
+          run-manifest-file: ${{ env.MANIFEST_FILE }}
+          codex-home: ${{ github.workspace }}/synthetic-home
+          safety-strategy: read-only
+          allow-users: TheOutlandsDev
+
+      - name: Summarize the run manifest
+        id: collect
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CODEX_STEP_OUTCOME: ${{ steps.codex.outcome }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest_path = Path(os.environ["GITHUB_WORKSPACE"]) / os.environ["MANIFEST_FILE"]
+          summary = ["### Codex run", f"- Action step: **{os.environ['CODEX_STEP_OUTCOME']}**"]
+
+          if manifest_path.is_file():
+              manifest = json.loads(manifest_path.read_text())
+              if (manifest["documentType"], manifest["schemaVersion"]) != ("codex-action.run-manifest", 1):
+                  raise SystemExit("Unsupported Codex run manifest")
+              outcome = manifest["outcome"]
+              duration = manifest["durationMs"]
+              if outcome not in ("succeeded", "failed") or type(duration) is not int or duration < 0:
+                  raise SystemExit("Invalid outcome or duration in Codex run manifest")
+              summary.extend([f"- Manifest outcome: **{outcome}**", f"- Duration: {duration} ms"])
+              present = "true"
+          else:
+              summary.append("- No run manifest was produced.")
+              present = "false"
+
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as handle:
+              handle.write("\n".join(summary) + "\n")
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as handle:
+              handle.write(f"manifest-present={present}\n")
+          PY
+
+      - name: Upload the run manifest
+        if: ${{ !cancelled() && steps.collect.outputs.manifest-present == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: codex-run-manifest-${{ matrix.scenario }}
+          path: ${{ env.MANIFEST_FILE }}
+          if-no-files-found: error
