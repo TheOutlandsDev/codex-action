@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ""
   output-file:
-    description: "File where the final Codex message is written. Leave empty to skip writing a file."
+    description: "Optional destination for the final Codex message. When omitted, the Action uses a temporary file to publish the `final-message` output."
     required: false
     default: ""
   openai-api-key:

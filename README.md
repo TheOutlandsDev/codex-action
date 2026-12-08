@@ -152,7 +152,7 @@ step. Keep the files those steps load outside Codex's writable paths. See
 | `responses-api-endpoint` | New proxies use the OpenAI endpoint by default. An override requires `openai-api-key`. Reuse keeps the original endpoint.                      | `""`        |
 | `prompt`                 | Inline prompt. To run Codex, supply exactly one of `prompt` or `prompt-file`. Omit both for setup only.                                        | `""`        |
 | `prompt-file`            | Prompt file path relative to the repository root. Mutually exclusive with `prompt`. Omit both for setup only.                                  | `""`        |
-| `output-file`            | File where the final Codex message is written. Leave empty to skip writing a file.                                                             | `""`        |
+| `output-file`            | Optional destination for the final Codex message. When omitted, the Action uses a temporary file to publish the `final-message` output.        | `""`        |
 | `working-directory`      | Directory passed to `codex exec --cd`. Defaults to the repository root.                                                                        | `""`        |
 | `sandbox`                | Legacy sandbox mode. Prefer `permission-profile: ":workspace"` for new workflows. Mutually exclusive with `permission-profile`.               | `""`        |
 | `permission-profile`     | Built-in or configured [Codex permission profile](https://developers.openai.com/codex/permissions) selected through `default_permissions`.      | `""`        |
