@@ -121,7 +121,7 @@ inputs:
     required: false
     default: "drop-sudo"
   codex-user:
-    description: "If `safety-strategy` is set to `unprivileged-user`, this specifies the UNIX username to run Codex as."
+    description: "If `safety-strategy` is set to `unprivileged-user`, this specifies the UNIX username to run Codex as. The account must be able to create files in `codex-home` and must own any existing `config.toml`."
     required: false
     default: ""
   allow-users:
@@ -366,12 +366,14 @@ runs:
         CODEX_HOME: ${{ steps.resolve_home.outputs.codex-home }}
         PROXY_PORT: ${{ steps.read_server_info.outputs.port }}
         SAFETY_STRATEGY: ${{ inputs['safety-strategy'] }}
+        CODEX_USER: ${{ inputs['codex-user'] }}
       run: |
         exec env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_RUNTIME_TOKEN \
           node "$ACTION_PATH/dist/main.js" write-proxy-config \
           --codex-home "$CODEX_HOME" \
           --port "$PROXY_PORT" \
-          --safety-strategy "$SAFETY_STRATEGY"
+          --safety-strategy "$SAFETY_STRATEGY" \
+          --codex-user "$CODEX_USER"
 
     - name: Enable Linux user namespaces for bubblewrap
       if: ${{ runner.os == 'Linux' && runner.environment == 'github-hosted' && (inputs['openai-api-key'] != '' || inputs['github-oidc'] == 'true' || inputs.prompt != '' || inputs['prompt-file'] != '') }}

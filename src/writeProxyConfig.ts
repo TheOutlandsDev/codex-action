@@ -1,6 +1,5 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
 import { SafetyStrategy } from "./runCodexExec";
 import { checkOutput } from "./checkOutput";
 
@@ -9,17 +8,10 @@ const MODEL_PROVIDER = "codex-action-responses-proxy";
 export async function writeProxyConfig(
   codexHome: string,
   port: number,
-  safetyStrategy: SafetyStrategy
+  safetyStrategy: SafetyStrategy,
+  codexUser: string | null
 ): Promise<void> {
   const configPath = path.join(codexHome, "config.toml");
-
-  let existing = "";
-  try {
-    existing = await fs.readFile(configPath, "utf8");
-  } catch {
-    existing = "";
-  }
-
   const header = `# Added by codex-action.
 model_provider = "${MODEL_PROVIDER}"
 
@@ -34,22 +26,42 @@ base_url = "http://127.0.0.1:${port}/v1"
 wire_api = "responses"
 `;
 
-  // Prepend model_provider at the very top.
-  let output = `${header}${existing}${table}`;
-
   if (safetyStrategy === "unprivileged-user") {
-    // We know we have already created the CODEX_HOME directory, but it is owned
-    // by another user, so we need to use sudo to write the file.
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "codex-config"));
-    try {
-      const tempConfigPath = path.join(tempDir, "config.toml");
-      await fs.writeFile(tempConfigPath, output, "utf8");
-      await checkOutput(["sudo", "mv", tempConfigPath, configPath]);
-    } finally {
-      await fs.rm(tempDir, { recursive: true, force: true });
+    if (codexUser == null) {
+      throw new Error(
+        "codex-user must be specified for the unprivileged-user safety strategy"
+      );
     }
-  } else {
-    await fs.mkdir(codexHome, { recursive: true });
-    await fs.writeFile(configPath, output, "utf8");
+
+    // Read and replace the config as the account that owns the Codex home.
+    await checkOutput([
+      "sudo",
+      "-n",
+      "-u",
+      codexUser,
+      "--",
+      "/usr/bin/env",
+      "-i",
+      process.execPath,
+      "--disable-sigusr1",
+      path.join(__dirname, "../scripts/writeUnprivilegedProxyConfig.mjs"),
+      path.resolve(configPath),
+      header,
+      table,
+      String(0o666 & ~process.umask()),
+    ]);
+    return;
   }
+
+  let existing = "";
+  try {
+    existing = await fs.readFile(configPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+  }
+
+  await fs.mkdir(codexHome, { recursive: true });
+  await fs.writeFile(configPath, `${header}${existing}${table}`, "utf8");
 }

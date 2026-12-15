@@ -85,14 +85,24 @@ export async function main() {
       "--safety-strategy <strategy>",
       "Safety strategy to use. One of 'drop-sudo', 'read-only', 'unprivileged-user', or 'unsafe'."
     )
+    .requiredOption(
+      "--codex-user <user>",
+      "Codex user to use when the safety strategy is 'unprivileged-user'."
+    )
     .action(
       async (options: {
         codexHome: string;
         port: number;
         safetyStrategy: string;
+        codexUser: string;
       }) => {
         const safetyStrategy = toSafetyStrategy(options.safetyStrategy);
-        await writeProxyConfig(options.codexHome, options.port, safetyStrategy);
+        await writeProxyConfig(
+          options.codexHome,
+          options.port,
+          safetyStrategy,
+          emptyAsNull(options.codexUser)
+        );
       }
     );
 
